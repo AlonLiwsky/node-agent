@@ -349,6 +349,62 @@ func TestFullVerdictAlwaysRetainsAggregateRevision(t *testing.T) {
 	}
 }
 
+// An audit deny in one policy must not lift another policy's default deny
+// (merge contract rule 5; kubescape/inspektor-gadget#45). The kernel then
+// reports deny with the default's mode and only the audit rule's match bit.
+func TestFullVerdictAuditDenyKeepsForeignDefaultDeny(t *testing.T) {
+	plan := func(defaultMode api.PolicyMode) sandboxpolicy.Plan {
+		return sandboxpolicy.Plan{Revision: "combined-revision", Policies: []sandboxpolicy.CompiledPolicy{
+			{Identity: sandboxpolicy.PolicyIdentity{UID: "uid-one"}, Revision: "revision-one", Mode: defaultMode, RootRole: "root", Exec: api.ExecSection{Default: api.ActionDeny, DefaultOrigin: testOrigin("baseline"), Rules: []api.ExecRule{
+				{Rule: api.Rule{Name: "allow-app", Action: api.ActionAllow}, Target: api.ExecTarget{PathTarget: api.PathTarget{Path: []string{"/app/**"}}}}}}},
+			{Identity: sandboxpolicy.PolicyIdentity{UID: "uid-two"}, Revision: "revision-two", Mode: api.ModeAudit, RootRole: "root", Exec: api.ExecSection{Rules: []api.ExecRule{
+				{Rule: api.Rule{Name: "flag-shell", Action: api.ActionDeny}, Target: api.ExecTarget{PathTarget: api.PathTarget{Path: []string{"/bin/sh"}}}}}}},
+		}}
+	}
+	flagBit := func(t *testing.T, d *FullVerdictDecoder) [4]uint64 {
+		t.Helper()
+		for i, r := range d.rules {
+			if r.Name == "flag-shell" {
+				var bits [4]uint64
+				bits[i/64] = uint64(1) << uint(i%64)
+				return bits
+			}
+		}
+		t.Fatal("flag-shell rule not compiled")
+		return [4]uint64{}
+	}
+	raw := func(bits [4]uint64, mode uint32) RawFullVerdict {
+		return RawFullVerdict{RawVerdict: RawVerdict{Generation: 7, Cgroup: 19, Deny: 1, Mode: mode, PathResult: 8, Path: "/bin/sh"}, MatchedRules: bits}
+	}
+
+	d := verdictDecoder(t, plan(api.ModeEnforce))
+	bits := flagBit(t, d)
+	v, err := d.Decode(raw(bits, 2))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.Verdict != api.ActionDeny || v.Mode != api.RuleEnforce || v.WouldDeny || v.Reason != "section_default" ||
+		v.Policy.UID != "uid-one" || v.Rule != "" || !reflect.DeepEqual(v.Origins, []string{"baseline"}) ||
+		len(v.Matches) != 1 || v.Matches[0].Name != "flag-shell" || v.Matches[0].Mode != api.RuleAudit {
+		t.Fatalf("foreign enforced default: %+v", v)
+	}
+	// The kernel no longer reports this case as an audit deny.
+	if _, err := d.Decode(raw(bits, 1)); err == nil {
+		t.Fatal("audit-only outcome accepted although an enforced default deny applies")
+	}
+
+	// A foreign audit default deny does not raise the mode: the audit rule
+	// stays the decisive contributor.
+	d = verdictDecoder(t, plan(api.ModeAudit))
+	v, err = d.Decode(raw(flagBit(t, d), 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.Mode != api.RuleAudit || !v.WouldDeny || v.Reason != "matching_rule" || v.Rule != "flag-shell" || v.Policy.UID != "uid-two" {
+		t.Fatalf("foreign audit default: %+v", v)
+	}
+}
+
 func TestFullVerdictOriginPresenceAndDefaultWinners(t *testing.T) {
 	for _, tc := range []struct {
 		name   string

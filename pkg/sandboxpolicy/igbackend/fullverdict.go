@@ -247,8 +247,25 @@ func (d *FullVerdictDecoder) Decode(r RawFullVerdict) (sandboxpolicy.Verdict, er
 		}
 	}
 	out.Reason = "matching_rule"
+	allowMatched := false
+	matchedPolicies := map[sandboxpolicy.PolicyIdentity]bool{}
 	for _, m := range out.Matches {
 		consider(m.Action, m.Mode)
+		allowMatched = allowMatched || m.Action == api.ActionAllow
+		matchedPolicies[m.Policy] = true
+	}
+	// Merge contract rule 5, as the exec evaluator applies it: when the only
+	// matching rules are audit denies, each policy without a matching rule
+	// applies its default deny. An allow from any policy, or an enforced deny,
+	// leaves the defaults out.
+	foreignDefaults := []int{}
+	if len(out.Matches) > 0 && deny && !allowMatched && denyMode == api.RuleAudit {
+		for i, p := range d.defaults {
+			if p.Default == 2 && !matchedPolicies[d.policies[i].Policy] {
+				consider(api.ActionDeny, fullMode(p.Mode))
+				foreignDefaults = append(foreignDefaults, i)
+			}
+		}
 	}
 	if len(out.Matches) == 0 {
 		out.Reason = "section_default"
@@ -270,8 +287,7 @@ func (d *FullVerdictDecoder) Decode(r RawFullVerdict) (sandboxpolicy.Verdict, er
 	if r.Deny != wantDeny || out.Mode != wantMode {
 		return bad()
 	}
-	// Attribute only a unique contributor to the global outcome. Defaults apply
-	// only when the entire rule union is empty, never per unmatched policy.
+	// Attribute only a unique contributor to the global outcome.
 	decisive := []sandboxpolicy.RuleMatch{}
 	for _, m := range out.Matches {
 		if m.Action == out.Verdict && m.Mode == out.Mode {
@@ -284,6 +300,23 @@ func (d *FullVerdictDecoder) Decode(r RawFullVerdict) (sandboxpolicy.Verdict, er
 		out.Rule = m.Name
 		out.Origin = m.Origin
 		out.Origins = append([]string{}, m.Origins...)
+	}
+	// An enforced default deny of a policy without a matching rule decided
+	// the outcome (rule 5): attribute it like a section default.
+	if len(decisive) == 0 && len(foreignDefaults) > 0 {
+		out.Reason = "section_default"
+		winners := []int{}
+		for _, i := range foreignDefaults {
+			if fullMode(d.defaults[i].Mode) == out.Mode {
+				winners = append(winners, i)
+				out.Origins = append(out.Origins, d.defaultOrigins[i]...)
+			}
+		}
+		sort.Strings(out.Origins)
+		out.Origins = distinctOrigins(out.Origins)
+		if len(winners) == 1 {
+			out.Policy = d.policies[winners[0]].Policy
+		}
 	}
 	if len(out.Matches) == 0 {
 		for i, p := range d.defaults {

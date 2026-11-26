@@ -4,6 +4,11 @@ Several policies can apply to one container. Every section compiler merges them
 with the same rule, and `vectors.yaml` holds the shared test vectors. A section
 compiler that merges policies runs the vectors in its tests (the privilege
 compiler: `enforce_privilege/policy/contract_test.go`).
+The exec section merges in the IG fork's exec evaluator, not here. That
+evaluator applies the same rule, and its corpus pins rule 5
+(kubescape/inspektor-gadget#45). The exec verdict decoder
+(`pkg/sandboxpolicy/igbackend/fullverdict.go`) follows rule 5 too, so it
+accepts and attributes the evaluator's result.
 
 ## Rule
 
