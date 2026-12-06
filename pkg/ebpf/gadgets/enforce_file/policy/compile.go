@@ -27,7 +27,7 @@ const (
 	KernelPathMax     = 4096
 	KernelNameMax     = 255
 
-	KernelSlotSize         = 8704
+	KernelSlotSize         = 8728
 	KernelLiteralKeySize   = 16
 	KernelLiteralValueSize = 32
 
@@ -44,6 +44,8 @@ const (
 	RuleGuard        = 4
 	RuleNewNameGuard = 8
 	RuleOtherProcess = 16
+	// RuleEnforced: the rule's mode is enforce (merge rule 4).
+	RuleEnforced = 32
 
 	// SlotFromImage is set by the owner, not the compiler, when the
 	// kernel's overlay inode layout is the one the program reads.
@@ -154,6 +156,8 @@ type SlotValue struct {
 	Defaults [KernelAccessKinds]PolicyValue
 	// Bit i: policy i of the slot has an enforce default deny.
 	DenyEnforceDocs [KernelAccessKinds]uint32
+	// Bit i: policy i of the slot has an audit default deny.
+	DenyAuditDocs [KernelAccessKinds]uint32
 	// Rank for an unresolved path, per access kind and guard.
 	Unresolved [8]uint8
 	// The same for the otherProcess rules alone.
@@ -261,9 +265,10 @@ func CompileKernel(d Document, generation uint64) (Compiled, error) {
 //   - the default of an access kind is deny if any document's default for it
 //     is deny, else allow; its mode is the strictest among the documents
 //     whose default equals it;
-//   - when every matching rule denies, the enforce default deny of each
-//     document without a matching rule still applies; an explicit allow still
-//     beats another document's default deny.
+//   - when no enforced rule allows, the default deny of each document without
+//     a matching rule still applies (rules 4 and 5): only an enforced allow
+//     beats another document's default deny, and an audit default deny stays
+//     a would-deny.
 func CompileSlots(slots [][]Document, generation uint64) (Compiled, error) {
 	if generation == 0 {
 		return Compiled{}, fmt.Errorf("generation must be nonzero")
@@ -434,11 +439,16 @@ func (c *compiler) slot(slot uint32, docs []Document) error {
 			}
 		}
 		for i, d := range active {
-			if d.Policy.File.Defaults[kind].Action == merged && mode(d) == "enforce" {
+			if d.Policy.File.Defaults[kind].Action != merged {
+				continue
+			}
+			if mode(d) == "enforce" {
 				merMode = "enforce"
 				if merged == "deny" {
 					value.DenyEnforceDocs[a] |= 1 << i
 				}
+			} else if merged == "deny" {
+				value.DenyAuditDocs[a] |= 1 << i
 			}
 		}
 		// The origin of the first policy whose default decides.
@@ -470,13 +480,15 @@ func (c *compiler) slot(slot uint32, docs []Document) error {
 	n := 0
 	// Allow rules that are the same in access, paths, fromImage and
 	// otherProcess judge the same: the first one stands for all (its name
-	// and origin are reported). Merge rule 5 is not affected: a matching
-	// allow rule lifts it whichever document the rule belongs to.
+	// and origin are reported). Merge rule 4 needs their mode: an enforced
+	// allow lifts every other document's default deny, whichever document it
+	// belongs to, while an audit allow only keeps its own document's default
+	// out, so audit allows are the same only within one document.
 	allows := map[string]bool{}
 	for i, d := range active {
 		for _, r := range d.Policy.File.Rules {
 			if r.Action == "allow" {
-				key, err := allowKey(r)
+				key, err := allowKey(r, ruleMode(d, r), i)
 				if err != nil {
 					return fmt.Errorf("rule %q: %w", r.Name, err)
 				}
@@ -577,7 +589,7 @@ func (c *compiler) finish(slot uint32, value SlotValue, seg *segments) error {
 
 // allowKey identifies what an allow rule judges: its access kinds, its
 // normalised paths, fromImage and otherProcess.
-func allowKey(r Rule) (string, error) {
+func allowKey(r Rule, mode string, doc int) (string, error) {
 	paths, err := parseAll(r.Paths)
 	if err != nil {
 		return "", err
@@ -587,14 +599,23 @@ func allowKey(r Rule) (string, error) {
 		norm[i] = p.String()
 	}
 	sort.Strings(norm)
-	return fmt.Sprintf("%d|%v|%v|%q", accessMask(r.Access), r.FromImage, r.OtherProcess, norm), nil
+	owner := "enforce"
+	if mode != "enforce" {
+		owner = fmt.Sprintf("audit/%d", doc)
+	}
+	return fmt.Sprintf("%d|%v|%v|%q|%s", accessMask(r.Access), r.FromImage, r.OtherProcess, norm, owner), nil
+}
+
+// ruleMode is the rule's mode, else its document's mode.
+func ruleMode(d Document, r Rule) string {
+	if r.Mode != "" {
+		return r.Mode
+	}
+	return d.Policy.Mode
 }
 
 func (c *compiler) rule(doc int, d Document, r Rule, seg *segments) (RuleEntry, error) {
-	mode := r.Mode
-	if mode == "" {
-		mode = d.Policy.Mode
-	}
+	mode := ruleMode(d, r)
 	name := r.Name
 	if d.Name != "" {
 		name = d.Name + "/" + r.Name
@@ -602,6 +623,9 @@ func (c *compiler) rule(doc int, d Document, r Rule, seg *segments) (RuleEntry, 
 	c.out.RuleNames = append(c.out.RuleNames, name)
 	e := RuleEntry{RuleID: uint32(len(c.out.RuleNames) - 1), OriginID: c.originID(r.Origin), Access: accessMask(r.Access),
 		Rank: rank(r.Action, mode), Doc: uint8(doc)}
+	if mode == "enforce" {
+		e.Flags |= RuleEnforced
+	}
 	if r.FromImage {
 		e.Flags |= RuleFromImage
 	}

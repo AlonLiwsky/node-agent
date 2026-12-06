@@ -54,7 +54,8 @@ type SlotValue struct {
 	Generation uint64
 	// Bit i: policy i of the slot has an enforce default deny.
 	DenyEnforceDocs uint32
-	_               uint32
+	// Bit i: policy i of the slot has an audit default deny.
+	DenyAuditDocs uint32
 }
 
 // PrefixKey matches struct net_prefix_key.
@@ -70,9 +71,10 @@ type RuleEntry struct {
 	Proto          uint8
 	Rank           uint8
 	Doc            uint8
-	_              uint8
-	RuleID         uint32
-	OriginID       uint32
+	// Enforced is 1 when the rule's mode is enforce.
+	Enforced uint8
+	RuleID   uint32
+	OriginID uint32
 }
 
 // RuleList matches struct net_list.
@@ -129,9 +131,10 @@ func CompileKernel(d Document, generation uint64) (Compiled, error) {
 //     limiting matching rule wins (deny enforce > deny audit > allow);
 //   - the default is deny if any document's default is deny, else allow; its
 //     mode is the strictest among the documents whose default equals it;
-//   - when every matching rule denies, the enforce default deny of each
-//     document without a matching rule still applies; an explicit allow still
-//     beats another document's default deny.
+//   - when no enforced rule allows, the default deny of each document without
+//     a matching rule still applies (rules 4 and 5): only an enforced allow
+//     beats another document's default deny, and an audit default deny stays
+//     a would-deny.
 //
 // Rules match by longest prefix in the kernel, so every prefix entry carries
 // every rule that covers it (see network_policy.h).
@@ -249,6 +252,9 @@ func (c *compiler) slot(slot uint32, docs []Document) error {
 		if d.Policy.Egress.Default != merged {
 			continue
 		}
+		if merged == "deny" && defaultMode(d) != "enforce" {
+			value.DenyAuditDocs |= 1 << i
+		}
 		if defaultMode(d) == "enforce" {
 			mode = "enforce"
 			if merged == "deny" {
@@ -349,6 +355,9 @@ func (c *compiler) rule(doc int, d Document, r Rule) (compiledRule, error) {
 	c.out.RuleNames = append(c.out.RuleNames, name)
 	base := RuleEntry{Proto: protos[r.Proto], Rank: rank(r.Action, mode), Doc: uint8(doc),
 		RuleID: uint32(len(c.out.RuleNames) - 1), OriginID: c.originID(r.Origin)}
+	if mode == "enforce" {
+		base.Enforced = 1
+	}
 	var out compiledRule
 	var err error
 	if out.cidrs, err = parsePrefixes(r.CIDRs); err != nil {

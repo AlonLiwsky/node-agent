@@ -78,7 +78,8 @@ policy:
   own name, origin and mode); a default is deny if any document denies, with the
   strictest mode among the documents that agree; a monitoring (audit) deny rule
   never weakens another document's enforce deny, including its enforce default
-  deny; an explicit allow still beats another document's default deny. The
+  deny; only an enforced allow beats another document's default deny, so an
+  audit allow keeps an audit default deny as a would-deny. The
   rule and its test vectors are shared with other sections:
   [merge contract](../common/merge/CONTRACT.md).
 

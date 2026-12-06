@@ -133,8 +133,8 @@ func CompileKernel(d Document, generation uint64) (Compiled, error) {
 //     deny beats an allow and an allow beats a default;
 //   - a default is deny if any document's default is deny, else allow; its mode
 //     is the strictest among the documents whose default equals the merged one;
-//   - an audit deny rule never weakens another document's enforce default deny
-//     (see the raise below), while an explicit allow still beats it.
+//   - an audit rule never weakens another document's enforce default deny
+//     (see the raise below); only an enforced allow beats it.
 //
 // The default covers the syscall and mountFsType kinds only. Capability checks
 // have no default: only explicit capability rules apply, because capable() runs
@@ -199,10 +199,12 @@ func compileSlot(slot uint32, docs []Document, generation uint64, c *Compiled, o
 	}
 
 	folded := map[KernelKey]KernelValue{}
-	// Per rule key: whether any rule allows, and which policies have a rule.
+	// Per rule key: whether any rule allows, whether an enforced rule allows,
+	// and which policies have a rule.
 	allowed := map[KernelKey]bool{}
+	enforcedAllow := map[KernelKey]bool{}
 	ruleOf := map[KernelKey]map[int]bool{}
-	doc := 0
+	doc, ruleEnforced := 0, false
 	put := func(k KernelKey, v KernelValue) {
 		k.Slot = slot
 		if old, ok := folded[k]; !ok || v.Rank > old.Rank {
@@ -213,6 +215,7 @@ func compileSlot(slot uint32, docs []Document, generation uint64, c *Compiled, o
 		}
 		if v.Rank == RankAllow {
 			allowed[k] = true
+			enforcedAllow[k] = enforcedAllow[k] || ruleEnforced
 		}
 		if ruleOf[k] == nil {
 			ruleOf[k] = map[int]bool{}
@@ -265,6 +268,7 @@ func compileSlot(slot uint32, docs []Document, generation uint64, c *Compiled, o
 			}
 			c.RuleNames = append(c.RuleNames, name)
 			v := KernelValue{Rank: rank(r.Action, mode), RuleID: uint32(len(c.RuleNames) - 1), OriginID: originID(r.Origin)}
+			ruleEnforced = mode == "enforce"
 			t := r.Target
 			for _, sc := range t.Syscall {
 				if len(t.Flags) == 0 {
@@ -285,10 +289,12 @@ func compileSlot(slot uint32, docs []Document, generation uint64, c *Compiled, o
 		}
 	}
 
-	// A monitoring (audit) deny rule must never weaken another policy's enforce
-	// deny, including its default deny: on a key where every matching rule
-	// denies, the default deny of each policy without a rule on that key still
-	// counts. An explicit allow still beats another policy's default deny.
+	// Merge contract rules 4 and 5. A monitoring (audit) rule never weakens
+	// another policy's enforce default deny: on a key where no enforced rule
+	// allows, the default deny of each policy without a rule on that key still
+	// counts. Only an enforced allow beats another policy's default deny
+	// (rule 4); an audit allow only reports, so an audit default deny stays a
+	// would-deny.
 	//
 	// The program combines {syscall, 0} with every {syscall, flag} of a call, so
 	// namespace syscalls are handled per flag: a rule on {syscall, 0} also
@@ -309,7 +315,7 @@ func compileSlot(slot uint32, docs []Document, generation uint64, c *Compiled, o
 	}
 	for k := range folded {
 		if k.Kind == KindMountFSType || (k.Kind == KindSyscall && !namespaceSyscallIDs[k.ID]) {
-			if !allowed[k] {
+			if !enforcedAllow[k] {
 				raise(k, func(i int) bool { return ruleOf[k][i] })
 			}
 		}
@@ -320,7 +326,8 @@ func compileSlot(slot uint32, docs []Document, generation uint64, c *Compiled, o
 			k := anyFlag
 			k.Qual = flag
 			denied := folded[anyFlag].Rank >= RankDenyAudit || folded[k].Rank >= RankDenyAudit
-			if !denied || allowed[anyFlag] || allowed[k] {
+			auditAllow := allowed[anyFlag] || allowed[k]
+			if (!denied && !auditAllow) || enforcedAllow[anyFlag] || enforcedAllow[k] {
 				continue
 			}
 			raise(k, func(i int) bool { return ruleOf[anyFlag][i] || ruleOf[k][i] })

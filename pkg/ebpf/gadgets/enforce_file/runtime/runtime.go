@@ -28,7 +28,7 @@ import (
 const (
 	// MapPrefix is SANDBOX_SECTION of ../program.bpf.c: the prefix of the
 	// section's pinned maps.
-	MapPrefix    = "sbx1_file_"
+	MapPrefix    = "sbx2_file_"
 	operatorName = "enforce-file"
 	annotation   = "annotations.enforce-file"
 	configKey    = "enforce-file/config"

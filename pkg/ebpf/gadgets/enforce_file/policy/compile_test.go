@@ -449,6 +449,63 @@ func TestSeedAndLiterals(t *testing.T) {
 	}
 }
 
+// TestRule4AllowMerge: same allow rules merge only when they lift the same
+// defaults (merge rule 4). An enforced allow lifts every other document's
+// default deny, an audit allow only keeps its own document's default out.
+func TestRule4AllowMerge(t *testing.T) {
+	devices := func(name, mode string) Rule {
+		return Rule{Name: name, Action: "allow", Mode: mode, Access: []string{AccessWrite}, Paths: []string{"/dev/null"}}
+	}
+	writeDeny := allDefaults("allow")
+	writeDeny[AccessWrite] = Default{Action: "deny"}
+	named := func(name, mode string, defaults map[string]Default, rules ...Rule) Document {
+		d := doc(defaults, rules...)
+		d.Name, d.Policy.Mode = name, mode
+		return d
+	}
+	// An earlier audit allow does not hide a later enforced allow: the
+	// enforced one still lifts the strict document's enforce default deny.
+	audit := named("audit", "audit", allDefaults("allow"), devices("devices", ""))
+	open := named("open", "enforce", allDefaults("allow"), devices("devices", ""))
+	strict := named("strict", "enforce", writeDeny)
+	c, err := CompileSlots([][]Document{{audit, open, strict}}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := c.Slots[0].NRules; n != 2 {
+		t.Errorf("%d rules, want 2", n)
+	}
+	if got := newSim(c).judge(0, AccessWrite, "/dev/null", false); got.rank != RankAllow {
+		t.Errorf("enforced allow after an audit allow: rank %d by %s", got.rank, c.RuleNames[got.ruleID])
+	}
+	// Two audit documents, each with an audit write default deny and the
+	// same audit allow: each allow keeps its own default out, so together
+	// they allow. Merged into one, the second default would still apply.
+	x := named("x", "audit", writeDeny, devices("devices", ""))
+	y := named("y", "audit", writeDeny, devices("devices", ""))
+	c, err = CompileSlots([][]Document{{x, y}}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := c.Slots[0].NRules; n != 2 {
+		t.Errorf("%d rules, want 2", n)
+	}
+	s := newSim(c)
+	if got := s.judge(0, AccessWrite, "/dev/null", false); got.rank != RankAllow {
+		t.Errorf("same audit allow of two documents: %+v", got)
+	}
+	// With a third document's audit default deny, the audit allows keep it:
+	// a would-deny.
+	z := named("z", "audit", writeDeny)
+	c, err = CompileSlots([][]Document{{x, y, z}}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := newSim(c).judge(0, AccessWrite, "/dev/null", false); got.rank != RankDenyAudit || !got.isDefault {
+		t.Errorf("audit allows and a third audit default deny: %+v", got)
+	}
+}
+
 func TestRule5PerAccessKind(t *testing.T) {
 	// A write default deny in enforce mode survives another policy's audit
 	// deny on write, but not on read, where its default allows.

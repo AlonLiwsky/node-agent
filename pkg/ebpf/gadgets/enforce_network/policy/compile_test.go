@@ -30,7 +30,7 @@ func decide(t *testing.T, c Compiled, slot uint32, dst string, port uint16, prot
 	}
 	s := c.Slots[slot]
 	var docs uint32
-	allowed := false
+	enforcedAllow := false
 	var m RuleEntry
 	if best >= 0 {
 		list := c.Lists[found.List]
@@ -39,7 +39,7 @@ func decide(t *testing.T, c Compiled, slot uint32, dst string, port uint16, prot
 				continue
 			}
 			docs |= 1 << r.Doc
-			allowed = allowed || r.Rank == RankAllow
+			enforcedAllow = enforcedAllow || (r.Rank == RankAllow && r.Enforced == 1)
 			if r.Rank > m.Rank {
 				m = r
 			}
@@ -48,8 +48,10 @@ func decide(t *testing.T, c Compiled, slot uint32, dst string, port uint16, prot
 	switch {
 	case m.Rank == RankNone:
 		return s.Rank, c.RuleNames[s.RuleID]
-	case !allowed && s.DenyEnforceDocs&^docs != 0 && m.Rank < RankDenyEnforce:
+	case !enforcedAllow && s.DenyEnforceDocs&^docs != 0 && m.Rank < RankDenyEnforce:
 		return RankDenyEnforce, "default"
+	case !enforcedAllow && s.DenyAuditDocs&^docs != 0 && m.Rank < RankDenyAudit:
+		return RankDenyAudit, "default"
 	}
 	return m.Rank, c.RuleNames[m.RuleID]
 }

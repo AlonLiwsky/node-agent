@@ -1248,7 +1248,8 @@ deny. When a default deny decided the outcome (no matching deny rule has its mod
 the exec verdict has reason `section_default` and names that policy if exactly one
 default decided it; the audit rules stay in its matches. The IG fork evaluator
 applies the same rules since kubescape/inspektor-gadget#57, which the IG pin
-includes.
+includes. The privilege, network and file compilers merge with the same rules 4
+and 5 (`pkg/ebpf/gadgets/common/merge/CONTRACT.md`).
 
 When an exec section denies by path (a deny rule with paths, or `default: deny`),
 the compiler adds the deny rule `node-agent-loader-deny` (origin `node-agent/loader`,
@@ -1374,7 +1375,7 @@ Known limits:
 The node gadgets of the privilege, network and file sections keep enforcing when
 node-agent exits (clean shutdown, SIGKILL or OOM). Each section runs one
 long-lived instance per node on one shared state: its maps are pinned by name
-with a versioned prefix (`sbx1_priv_`, `sbx1_net_`, `sbx1_file_`). node-agent's
+with a versioned prefix (`sbx1_priv_`, `sbx2_net_`, `sbx2_file_`). node-agent's
 `/sys/fs/bpf` is private to its container, so each node owner also pins the
 state maps and the program links of its run under the host bpffs
 (`/sys/fs/bpf/kubescape-sandbox/<section>/<run>/`, reached through the host root
@@ -1488,7 +1489,7 @@ logged.
   hook). A new instance refused with `E2BIG` is a typed `AttachCapacity`
   NotReady with backoff; it never drops the adopted state.
 - **Cleanup.** With the feature off, or a section image unset, node-agent
-  removes the pinned sets (and the section's `sbx1_*` state map pins) at
+  removes the pinned sets (and the section's `sbx*_` state map pins) at
   start. A section whose image is set but which is unavailable (a failed host
   check) keeps its pinned sets: their links may still enforce, and its status
   says they are kept. At shutdown, node-agent removes them when its DaemonSet
@@ -1795,7 +1796,7 @@ None of the following turns enforcement off:
   pinned until a reboot; a dormant agent proves it retired and reports
   `ExecFenceRetired` with `Ready` kept, not `ExecFenceOrphaned`.
 - **Starting node-agent with `sandboxPolicy` disabled.** It removes
-  `kubescape-sandbox` and its `sbx1_*` state map pins, but never the fence
+  `kubescape-sandbox` and its `sbx*_` state map pins, but never the fence
   under `/sys/fs/bpf/kubescape/`.
 - **Removing only some pins, or renaming a pin directory.** The links stay
   attached and keep denying (see the IG README).
@@ -1891,7 +1892,7 @@ node-agent kept off:
    (`ExecFenceUnavailable`) until a reboot. Do not remove that marker to get
    around it.
 5. Remove the section sets with `rm -r /sys/fs/bpf/kubescape-sandbox`. Also
-   remove any `sbx1_*` pins if present: node-agent creates them in its own
+   remove any `sbx*_` pins if present: node-agent creates them in its own
    container's `/sys/fs/bpf`, which is the host bpffs only when that is what
    is mounted there.
 6. Delete this node's status objects (below). This step is mandatory.

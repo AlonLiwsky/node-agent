@@ -91,6 +91,9 @@ enum file_access : __u32 {
 // Only files of the /proc/<pid> directory of another thread group (another
 // process's environ): the opening process's own files do not match.
 #define FILE_RULE_OTHER_PROCESS 16
+// The rule's mode is enforce: only an enforced allow lifts another policy's
+// default deny (merge rule 4).
+#define FILE_RULE_ENFORCED 32
 
 // Properties of the judged file, for the rule flags above.
 #define FILE_PROP_FROM_IMAGE 1
@@ -158,8 +161,11 @@ struct file_slot {
 	// Merged default per access kind (rule_id 1).
 	struct policy_value defaults[FILE_ACCESS_KINDS];
 	// Bit i: policy i of the slot has an enforce default deny for that
-	// access kind (merge rule 5).
+	// access kind (merge rules 4 and 5).
 	__u32 deny_enforce_docs[FILE_ACCESS_KINDS];
+	// Bit i: policy i of the slot has an audit default deny for that access
+	// kind (merge rule 4).
+	__u32 deny_audit_docs[FILE_ACCESS_KINDS];
 	// Rank when the path cannot be resolved, per enum file_access
 	// (including both guards): the most limiting rule or default.
 	__u8 unresolved[8];
@@ -422,7 +428,7 @@ struct file_decide_ctx {
 	__u32 access_bit; // 0 for a guard
 	__u32 docs; // policies with a matching rule
 	__u8 props; // FILE_PROP_*
-	__u8 allowed;
+	__u8 enforced_allow; // an enforced allow rule matched
 	// The FILE_RULE_* flag of the guard. In the padding: a larger context
 	// doubles the instructions the verifier processes.
 	__u8 guard_flag;
@@ -456,8 +462,8 @@ static long file_rule_step(__u64 i, void *ctx)
 	    !(c->props & FILE_PROP_OTHER_PROCESS))
 		return 0;
 	c->docs |= 1U << (r->doc & 31);
-	if (r->rank == POLICY_RANK_ALLOW)
-		c->allowed = 1;
+	if (r->rank == POLICY_RANK_ALLOW && (r->flags & FILE_RULE_ENFORCED))
+		c->enforced_allow = 1;
 	if (r->rank > c->m.rank) {
 		c->m.rank = r->rank;
 		c->m.is_default = 0;
@@ -469,9 +475,10 @@ static long file_rule_step(__u64 i, void *ctx)
 
 // file_decide resolves one access kind (or a guard: FILE_ACCESS_MOVE_SOURCE,
 // FILE_ACCESS_NEW_NAME) of a matched path into m: the most limiting matching
-// rule, else the access kind's default. When every matching rule denies, the
-// enforce default deny of each policy without a matching rule still applies
-// (merge rule 5). A guard has no default.
+// rule, else the access kind's default. When no enforced rule allows, the
+// default deny of each policy without a matching rule still applies (merge
+// rules 4 and 5): an enforce default deny blocks, an audit default deny stays
+// a would-deny. A guard has no default.
 static __always_inline void file_decide(const struct file_slot *s,
 					__u32 access,
 					const struct file_bits *matched,
@@ -498,9 +505,15 @@ static __always_inline void file_decide(const struct file_slot *s,
 	}
 	if (c.m.rank == POLICY_RANK_NONE) {
 		policy_take(&c.m, &s->defaults[a], true);
-	} else if (!c.allowed && (s->deny_enforce_docs[a] & ~c.docs) &&
+	} else if (!c.enforced_allow && (s->deny_enforce_docs[a] & ~c.docs) &&
 		   c.m.rank < POLICY_RANK_DENY_ENFORCE) {
 		c.m.rank = POLICY_RANK_DENY_ENFORCE;
+		c.m.is_default = 1;
+		c.m.rule_id = s->defaults[a].rule_id;
+		c.m.origin_id = s->defaults[a].origin_id;
+	} else if (!c.enforced_allow && (s->deny_audit_docs[a] & ~c.docs) &&
+		   c.m.rank < POLICY_RANK_DENY_AUDIT) {
+		c.m.rank = POLICY_RANK_DENY_AUDIT;
 		c.m.is_default = 1;
 		c.m.rule_id = s->defaults[a].rule_id;
 		c.m.origin_id = s->defaults[a].origin_id;

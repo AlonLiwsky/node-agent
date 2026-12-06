@@ -87,7 +87,7 @@ func fromImageProps(fromImage bool) int {
 func (s *sim) decide(slot uint32, access int, matched Bits, props int) outcome {
 	v := &s.c.Slots[slot]
 	var out outcome
-	docs, allowed := uint32(0), false
+	docs, enforcedAllow := uint32(0), false
 	for _, r := range v.Rules[:v.NRules] {
 		var hit bool
 		if access < KernelAccessKinds {
@@ -110,8 +110,8 @@ func (s *sim) decide(slot uint32, access int, matched Bits, props int) outcome {
 			continue
 		}
 		docs |= 1 << (r.Doc & 31)
-		if r.Rank == RankAllow {
-			allowed = true
+		if r.Rank == RankAllow && r.Flags&RuleEnforced != 0 {
+			enforcedAllow = true
 		}
 		if r.Rank > out.rank {
 			out = outcome{rank: r.Rank, ruleID: r.RuleID}
@@ -124,8 +124,11 @@ func (s *sim) decide(slot uint32, access int, matched Bits, props int) outcome {
 	if out.rank == RankNone {
 		return outcome{rank: def.Rank, ruleID: def.RuleID, isDefault: true}
 	}
-	if !allowed && v.DenyEnforceDocs[access]&^docs != 0 && out.rank < RankDenyEnforce {
+	if !enforcedAllow && v.DenyEnforceDocs[access]&^docs != 0 && out.rank < RankDenyEnforce {
 		return outcome{rank: RankDenyEnforce, ruleID: def.RuleID, isDefault: true}
+	}
+	if !enforcedAllow && v.DenyAuditDocs[access]&^docs != 0 && out.rank < RankDenyAudit {
+		return outcome{rank: RankDenyAudit, ruleID: def.RuleID, isDefault: true}
 	}
 	return out
 }

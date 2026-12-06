@@ -57,6 +57,90 @@ vectors:
       - {key: k1, verdict: allow}
       - {key: k2, quals: [q1], verdict: deny-enforce}
 
+  - name: an audit allow never lifts another policy's enforce default deny
+    policies:
+      - mode: audit
+        default: allow
+        rules:
+          - {key: k1, action: allow}
+      - {mode: enforce, default: deny}
+    checks:
+      - {key: k1, verdict: deny-enforce}
+
+  - name: an audit allow and an audit deny keep another policy's enforce default deny
+    policies:
+      - mode: audit
+        default: allow
+        rules:
+          - {key: k1, action: allow}
+          - {key: k1, action: deny}
+      - {mode: enforce, default: deny}
+    checks:
+      - {key: k1, verdict: deny-enforce}
+
+  - name: an enforce allow rule in an audit policy beats another policy's default deny
+    policies:
+      - mode: audit
+        default: allow
+        rules:
+          - {key: k1, action: allow, mode: enforce}
+      - {mode: enforce, default: deny}
+    checks:
+      - {key: k1, verdict: allow}
+
+  - name: an audit allow keeps another policy's audit default deny as a would-deny
+    policies:
+      - mode: audit
+        default: allow
+        rules:
+          - {key: k1, action: allow}
+      - {mode: audit, default: deny}
+    checks:
+      - {key: k1, verdict: deny-audit}
+
+  - name: an audit allow keeps every other policy's default deny
+    policies:
+      - mode: audit
+        default: allow
+        rules:
+          - {key: k1, action: allow}
+      - {mode: audit, default: deny}
+      - {mode: enforce, default: deny}
+    checks:
+      - {key: k1, verdict: deny-enforce}
+
+  - name: one policy, its own audit allow beats its own enforce default deny
+    policies:
+      - mode: enforce
+        default: deny
+        rules:
+          - {key: k1, action: allow, mode: audit}
+    checks:
+      - {key: k1, verdict: allow}
+
+  - name: per qualifier, an audit allow of the key keeps another policy's enforce default deny
+    policies:
+      - mode: audit
+        default: allow
+        rules:
+          - {key: k2, action: allow}
+      - {mode: enforce, default: deny}
+    checks:
+      - {key: k2, quals: [q1], verdict: deny-enforce}
+      - {key: k2, quals: [q1, q2], verdict: deny-enforce}
+
+  - name: per qualifier, an enforce allow of one qualifier and an audit allow of the key
+    policies:
+      - mode: audit
+        default: allow
+        rules:
+          - {key: k2, action: allow}
+          - {key: k2, qual: q1, action: allow, mode: enforce}
+      - {mode: enforce, default: deny}
+    checks:
+      - {key: k2, quals: [q1], verdict: allow}
+      - {key: k2, quals: [q2], verdict: deny-enforce}
+
   - name: an explicit deny beats another policy's allow
     policies:
       - mode: enforce

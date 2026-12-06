@@ -11,8 +11,8 @@ node, with the same model as enforce_privilege and enforce_network:
 
 - A **slot** is one combination of policy documents; containers with the same
   combination share it. Binding or unbinding a container is a live write to the
-  `sbx1_file_bindings` map. The state maps are pinned by name
-  (`../common/pin.h`, prefix `sbx1_file_`), so the next load re-opens them. A binding covers its exact cgroup; a subtree binding (a
+  `sbx2_file_bindings` map. The state maps are pinned by name
+  (`../common/pin.h`, prefix `sbx2_file_`), so the next load re-opens them. A binding covers its exact cgroup; a subtree binding (a
   parent cgroup bound before its containers start) also covers its descendant
   cgroups. A task that moves into a child cgroup of a Strict exact binding is
   outside its scope: a structural fault, denied (see "Faults").
@@ -91,7 +91,7 @@ library README).
   way `d_path` does.
 - **Move sources** (the old name of a rename or a hard link, and both names of
   `RENAME_EXCHANGE`) are judged as `rename`, `read` and `write` with the full
-  decision (rules, except, fromImage, defaults, merge rule 5); the most
+  decision (rules, except, fromImage, defaults, merge rules 4 and 5); the most
   limiting wins. A second name gives the file's content to whoever can use
   that name, so a file that cannot be read or written under its name cannot
   get another one (`ln /etc/passwd /tmp/p` under a write default deny with
@@ -225,9 +225,9 @@ For each judged access, per slot:
    allow. No rule matches: the access kind's default.
 3. Several documents in a slot merge per access kind by the shared contract
    (`../common/merge/CONTRACT.md`): the merged default of an access kind is
-   deny if any document's default is deny; when every matching rule denies,
-   the enforce default deny of each document without a matching rule still
-   applies. `policy/contract_test.go` runs the shared vectors (key = path,
+   deny if any document's default is deny; when no enforced rule allows, the
+   default deny of each document without a matching rule still applies (an
+   enforce default deny blocks, an audit default deny stays a would-deny). `policy/contract_test.go` runs the shared vectors (key = path,
    qualifier = access kind).
 4. A path that cannot be resolved (a `d_path` error, longer than 4096 bytes,
    deeper than 64 components in the walk) takes the most limiting rule or
@@ -445,9 +445,9 @@ own overhead): about 75 ns at cgroup level 2 (Docker) and 100 ns at level 4
 
 | Map | Content |
 |---|---|
-| `sbx1_file_file_slots` | pinned array, storage index → generation, hash seed, mode, flags (`FILE_SLOT_FROM_IMAGE`), segment masks (`first`, `star`, `wild`, `accept`, `init`), merged default and enforce-deny documents per access kind, unresolved ranks, glob table, up to 64 rules `{match, except, guard bits, access mask, rank, document, flags, rule_id, origin_id}` |
-| `sbx1_file_file_literals` | pinned hash, `{storage index, component hash}` → the segment bits the component matches |
-| `sbx1_file_bindings`, `sbx1_file_slot_state`, `sbx1_file_armed_tasks`, `sbx1_file_arming_faults`, `sbx1_file_arming_attempts`, `sbx1_file_arming_unevaluated`, `sbx1_file_arming_witness` (pinned), `counters` | from the common library |
+| `sbx2_file_file_slots` | pinned array, storage index → generation, hash seed, mode, flags (`FILE_SLOT_FROM_IMAGE`), segment masks (`first`, `star`, `wild`, `accept`, `init`), merged default and the enforce-deny and audit-deny documents per access kind, unresolved ranks, glob table, up to 64 rules `{match, except, guard bits, access mask, rank, document, flags, rule_id, origin_id}` |
+| `sbx2_file_file_literals` | pinned hash, `{storage index, component hash}` → the segment bits the component matches |
+| `sbx2_file_bindings`, `sbx2_file_slot_state`, `sbx2_file_armed_tasks`, `sbx2_file_arming_faults`, `sbx2_file_arming_attempts`, `sbx2_file_arming_unevaluated`, `sbx2_file_arming_witness` (pinned), `counters` | from the common library |
 
 The `verdict` datasource shares `generation`, `cgroup`, `deny` and `mode` with
 the other enforcement gadgets and adds `host_pid`, `rule_id`, `origin_id`,

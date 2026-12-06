@@ -52,9 +52,11 @@ struct net_slot {
 	// rank: merged default; rule_id 1 ("default"); mode: 0 = slot not
 	// judged; generation of the instance.
 	struct policy_value def;
-	// Bit i: policy i of the slot has an enforce default deny (merge rule 5).
+	// Bit i: policy i of the slot has an enforce default deny (merge rules 4
+	// and 5).
 	__u32 deny_enforce_docs;
-	__u32 pad;
+	// Bit i: policy i of the slot has an audit default deny (merge rule 4).
+	__u32 deny_audit_docs;
 };
 
 struct net_prefix_key {
@@ -69,7 +71,7 @@ struct net_rule {
 	__u8 proto; // enum net_proto
 	__u8 rank; // enum policy_rank
 	__u8 doc; // index of the rule's policy in the slot
-	__u8 pad;
+	__u8 enforced; // 1: the rule's mode is enforce
 	__u32 rule_id;
 	__u32 origin_id;
 };
@@ -182,9 +184,11 @@ static __always_inline __u8 net_proto_of(__u16 ipproto)
 
 // net_decide resolves one destination (16-byte address, IPv4 mapped; port in
 // host byte order) for the publication at storage into m: the most limiting matching rule (deny
-// enforce > deny audit > allow), else the slot default. When every matching
-// rule denies, the enforce default deny of each policy without a matching rule
-// still applies, so an audit policy never weakens another policy.
+// enforce > deny audit > allow), else the slot default. When no enforced rule
+// allows, the default deny of each policy without a matching rule still
+// applies (merge rules 4 and 5): an audit rule never weakens another policy's
+// default deny, so an enforce default deny blocks and an audit default deny
+// stays a would-deny.
 static __always_inline void net_decide(__u32 storage, const struct net_slot *s,
 				       const __u8 *addr, __u16 port, __u8 proto,
 				       struct policy_match *m)
@@ -193,7 +197,7 @@ static __always_inline void net_decide(__u32 storage, const struct net_slot *s,
 	const struct net_list *list = NULL;
 	__u32 *index;
 	__u32 docs = 0;
-	bool allowed = false;
+	bool enforced_allow = false;
 
 	__builtin_memcpy(key.addr, addr, 16);
 	index = bpf_map_lookup_elem(&SANDBOX_MAP(net_prefix), &key);
@@ -211,8 +215,8 @@ static __always_inline void net_decide(__u32 storage, const struct net_slot *s,
 			if (port < r->port_lo || port > r->port_hi)
 				continue;
 			docs |= 1U << (r->doc & 31);
-			if (r->rank == POLICY_RANK_ALLOW)
-				allowed = true;
+			if (r->rank == POLICY_RANK_ALLOW && r->enforced)
+				enforced_allow = true;
 			if (r->rank > m->rank) {
 				m->rank = r->rank;
 				m->is_default = 0;
@@ -225,9 +229,16 @@ static __always_inline void net_decide(__u32 storage, const struct net_slot *s,
 		policy_take(m, &s->def, true);
 		return;
 	}
-	if (!allowed && (s->deny_enforce_docs & ~docs) &&
-	    m->rank < POLICY_RANK_DENY_ENFORCE) {
+	if (enforced_allow)
+		return;
+	if ((s->deny_enforce_docs & ~docs) && m->rank < POLICY_RANK_DENY_ENFORCE) {
 		m->rank = POLICY_RANK_DENY_ENFORCE;
+		m->is_default = 1;
+		m->rule_id = s->def.rule_id;
+		m->origin_id = s->def.origin_id;
+	} else if ((s->deny_audit_docs & ~docs) &&
+		   m->rank < POLICY_RANK_DENY_AUDIT) {
+		m->rank = POLICY_RANK_DENY_AUDIT;
 		m->is_default = 1;
 		m->rule_id = s->def.rule_id;
 		m->origin_id = s->def.origin_id;

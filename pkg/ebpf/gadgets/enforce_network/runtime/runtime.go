@@ -27,7 +27,7 @@ import (
 const (
 	// MapPrefix is SANDBOX_SECTION of ../program.bpf.c: the prefix of the
 	// section's pinned maps.
-	MapPrefix    = "sbx1_net_"
+	MapPrefix    = "sbx2_net_"
 	operatorName = "enforce-network"
 	annotation   = "annotations.enforce-network"
 	configKey    = "enforce-network/config"
