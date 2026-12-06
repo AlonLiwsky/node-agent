@@ -356,7 +356,8 @@ func TestSharedTerminalClearsRootStatus(t *testing.T) {
 // deleted and re-created, exec section removed and re-added, pod moved to
 // another policy) and selected again is refused by IG at Bind. The refusal is
 // a rebind (Rebind set, its message says to restart the workload) in Strict
-// and in Audit, at every refresh, and stays ProtectionUnconfirmed.
+// and in Audit, at every refresh; the result keeps ProtectionUnconfirmed set
+// (the policy's reason is ExecBindingWithdrawn, see package sandboxpolicy).
 func TestSharedRebindAfterWithdrawalIsRebindRefusal(t *testing.T) {
 	for name, plan := range map[string]sandboxpolicy.Plan{"strict": singlePlan(), "audit": auditPlan()} {
 		t.Run(name, func(t *testing.T) {

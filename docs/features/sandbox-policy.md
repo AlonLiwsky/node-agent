@@ -663,8 +663,10 @@ refused at service start. They run the shared candidate image `sandboxPolicyImag
   while the container lives, IG refuses the rebind
   (`ErrSharedBindingWithdrawn`) at each refresh, and the policy reports
   `ExecBindingWithdrawn` (see
-  [Known limit: removing exec protection from a running pod](#known-limit-removing-exec-protection-from-a-running-pod)). Known limit: a policy that also binds another section (privilege,
-  network, file) commits in part and reports `ProtectionUnconfirmed`, as for
+  [Known limit: removing exec protection from a running pod](#known-limit-removing-exec-protection-from-a-running-pod)),
+  also when another section committed. Known limit: a terminal adoption refusal
+  in a policy that also binds another section (privilege, network, file)
+  commits in part and reports `ProtectionUnconfirmed`, as for
   `ExecBindingCapacityExhausted` (the safe direction). Coverage returns when
   the container restarts (a new cgroup binds afresh); the binding is removed
   when the container ends.
@@ -973,16 +975,21 @@ refused at service start. They run the shared candidate image `sandboxPolicyImag
 
 ### Known limit: removing exec protection from a running pod
 
-- An in-place policy edit applies to running pods: the exec binding stays and
-  IG publishes the new plan on it.
+- A policy edit that keeps selecting the pod, with an exec section and a mode
+  other than Off, applies to running pods: the exec binding stays and IG
+  publishes the new plan on it.
 - Removing the exec binding of a running pod is final for that container.
   This happens when the policy is deleted and re-created, when its exec
-  section is removed and added again, or when the pod moves from policy A to
-  policy B because A is deleted first. IG marks the container's cgroup
+  section is removed and added again, when its mode goes to Off and back, when
+  a selector or label change stops selecting the pod and then selects it
+  again, or when the pod moves from policy A to policy B because A is deleted
+  first. IG marks the container's cgroup
   withdrawn for the cgroup's lifetime and refuses every later bind
   (`ErrSharedBindingWithdrawn`).
-- When a policy selects that container again, its exec section has no
-  protection until the pod restarts. The policy reports Ready=False with
+- When a policy selects that container again, IG does not bind its exec
+  section until the pod restarts. Under Strict its execs may still be denied
+  (a route IG keeps fail-closed, or the exec fence); otherwise they are not
+  enforced. The policy reports Ready=False with
   reason `ExecBindingWithdrawn` in every mode (Strict and Audit), also when
   another section (privilege, network, file) committed. The message ends
   "restart the workload to restore exec protection". The refusal repeats at

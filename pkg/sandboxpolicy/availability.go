@@ -132,16 +132,19 @@ type ExecBindingTerminalError struct {
 
 // ExecBindingWithdrawn is the Ready reason of a policy whose exec binding IG
 // refuses to bind again (ExecBindingTerminalError with Rebind): the binding
-// of this running container was withdrawn earlier (the policy deleted and
-// re-created, its exec section removed and re-added, or the pod moved to
-// another policy), and IG never binds a withdrawn container again. Ready is
-// False in every mode; the refusal repeats at each refresh until the
-// workload restarts (a new cgroup binds afresh). An in-place policy edit
+// of this running container was withdrawn earlier (for example the policy
+// deleted and re-created, its exec section removed and re-added, its mode set
+// to Off and back, or the pod no longer selected and then selected again),
+// and IG never binds a withdrawn container again. Under Strict its execs may
+// still be denied (a route IG keeps fail-closed, or the exec fence);
+// otherwise they are not enforced. Ready is False in every mode; the refusal
+// repeats at each refresh until the workload restarts (a new cgroup binds
+// afresh). A policy edit that keeps selecting the pod with an exec section
 // keeps the binding and is not affected.
 const ExecBindingWithdrawn = "ExecBindingWithdrawn"
 
 // execRebindRefusedMessage is the Ready message of ExecBindingWithdrawn.
-const execRebindRefusedMessage = "exec binding refused: this container's exec binding was withdrawn while it ran (policy or exec section removed, or pod moved to another policy) and IG never binds it again; its exec protection cannot be confirmed; restart the workload to restore exec protection"
+const execRebindRefusedMessage = "exec binding refused: this container's exec binding was withdrawn while it ran and IG never binds it again; under Strict its execs may be denied (fail-closed), otherwise they are not enforced; restart the workload to restore exec protection"
 
 func (e *ExecBindingTerminalError) Error() string {
 	if e.Rebind {
