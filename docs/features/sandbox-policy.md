@@ -1489,7 +1489,8 @@ logged.
   hook). A new instance refused with `E2BIG` is a typed `AttachCapacity`
   NotReady with backoff; it never drops the adopted state.
 - **Cleanup.** With the feature off, or a section image unset, node-agent
-  removes the pinned sets (and the section's `sbx*_` state map pins) at
+  removes the pinned sets (and the section's state map pins, `sbx1_priv_*`,
+  `sbx2_net_*`, `sbx2_file_*`) at
   start. A section whose image is set but which is unavailable (a failed host
   check) keeps its pinned sets: their links may still enforce, and its status
   says they are kept. At shutdown, node-agent removes them when its DaemonSet
@@ -1796,7 +1797,8 @@ None of the following turns enforcement off:
   pinned until a reboot; a dormant agent proves it retired and reports
   `ExecFenceRetired` with `Ready` kept, not `ExecFenceOrphaned`.
 - **Starting node-agent with `sandboxPolicy` disabled.** It removes
-  `kubescape-sandbox` and its `sbx*_` state map pins, but never the fence
+  `kubescape-sandbox` and its state map pins (`sbx1_priv_*`, `sbx2_net_*`,
+  `sbx2_file_*`), but never the fence
   under `/sys/fs/bpf/kubescape/`.
 - **Removing only some pins, or renaming a pin directory.** The links stay
   attached and keep denying (see the IG README).

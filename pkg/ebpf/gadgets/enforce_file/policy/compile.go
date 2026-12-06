@@ -136,7 +136,8 @@ type RuleEntry struct {
 	Rank     uint8
 	Doc      uint8
 	Flags    uint8
-	_        uint32
+	// Docs: bit i, the rule stands for a rule of policy i (merged allows).
+	Docs uint32
 }
 
 // SlotValue matches struct file_slot.
@@ -478,24 +479,26 @@ func (c *compiler) slot(slot uint32, docs []Document) error {
 
 	seg := &segments{ids: map[string]int{}, value: &value, literals: map[string]Bits{}, globs: map[[2]string]Bits{}}
 	n := 0
-	// Allow rules that are the same in access, paths, fromImage and
-	// otherProcess judge the same: the first one stands for all (its name
-	// and origin are reported). Merge rule 4 needs their mode: an enforced
-	// allow lifts every other document's default deny, whichever document it
-	// belongs to, while an audit allow only keeps its own document's default
-	// out, so audit allows are the same only within one document.
-	allows := map[string]bool{}
+	// Allow rules that are the same in access, paths, fromImage, otherProcess
+	// and enforce mode judge the same: the first one stands for all (its name
+	// and origin are reported), and its Docs holds the documents of all of
+	// them. Merge rule 4 needs both: only an enforced allow lifts another
+	// document's default deny, and an audit allow keeps the default of each
+	// of its documents out.
+	allows := map[string]int{}
 	for i, d := range active {
 		for _, r := range d.Policy.File.Rules {
+			var key string
 			if r.Action == "allow" {
-				key, err := allowKey(r, ruleMode(d, r), i)
-				if err != nil {
+				var err error
+				if key, err = allowKey(r, ruleMode(d, r)); err != nil {
 					return fmt.Errorf("rule %q: %w", r.Name, err)
 				}
-				if allows[key] {
+				if j, ok := allows[key]; ok {
+					value.Rules[j].Docs |= 1 << i
 					continue
 				}
-				allows[key] = true
+				allows[key] = n
 			}
 			if n >= KernelMaxRules {
 				return fmt.Errorf("more than %d file rules", KernelMaxRules)
@@ -589,7 +592,7 @@ func (c *compiler) finish(slot uint32, value SlotValue, seg *segments) error {
 
 // allowKey identifies what an allow rule judges: its access kinds, its
 // normalised paths, fromImage and otherProcess.
-func allowKey(r Rule, mode string, doc int) (string, error) {
+func allowKey(r Rule, mode string) (string, error) {
 	paths, err := parseAll(r.Paths)
 	if err != nil {
 		return "", err
@@ -599,11 +602,7 @@ func allowKey(r Rule, mode string, doc int) (string, error) {
 		norm[i] = p.String()
 	}
 	sort.Strings(norm)
-	owner := "enforce"
-	if mode != "enforce" {
-		owner = fmt.Sprintf("audit/%d", doc)
-	}
-	return fmt.Sprintf("%d|%v|%v|%q|%s", accessMask(r.Access), r.FromImage, r.OtherProcess, norm, owner), nil
+	return fmt.Sprintf("%d|%v|%v|%q|%v", accessMask(r.Access), r.FromImage, r.OtherProcess, norm, mode == "enforce"), nil
 }
 
 // ruleMode is the rule's mode, else its document's mode.
@@ -622,7 +621,7 @@ func (c *compiler) rule(doc int, d Document, r Rule, seg *segments) (RuleEntry, 
 	}
 	c.out.RuleNames = append(c.out.RuleNames, name)
 	e := RuleEntry{RuleID: uint32(len(c.out.RuleNames) - 1), OriginID: c.originID(r.Origin), Access: accessMask(r.Access),
-		Rank: rank(r.Action, mode), Doc: uint8(doc)}
+		Rank: rank(r.Action, mode), Doc: uint8(doc), Docs: 1 << doc}
 	if mode == "enforce" {
 		e.Flags |= RuleEnforced
 	}

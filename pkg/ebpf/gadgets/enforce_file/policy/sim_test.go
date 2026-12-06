@@ -109,7 +109,7 @@ func (s *sim) decide(slot uint32, access int, matched Bits, props int) outcome {
 			(r.Flags&RuleOtherProcess != 0 && props&propOtherProcess == 0) {
 			continue
 		}
-		docs |= 1 << (r.Doc & 31)
+		docs |= r.Docs
 		if r.Rank == RankAllow && r.Flags&RuleEnforced != 0 {
 			enforcedAllow = true
 		}

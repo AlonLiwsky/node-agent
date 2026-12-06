@@ -449,9 +449,9 @@ func TestSeedAndLiterals(t *testing.T) {
 	}
 }
 
-// TestRule4AllowMerge: same allow rules merge only when they lift the same
-// defaults (merge rule 4). An enforced allow lifts every other document's
-// default deny, an audit allow only keeps its own document's default out.
+// TestRule4AllowMerge: same allow rules merge only with the same enforce mode
+// (merge rule 4: only an enforced allow lifts another document's default
+// deny), and a merged rule keeps the default of each of its documents out.
 func TestRule4AllowMerge(t *testing.T) {
 	devices := func(name, mode string) Rule {
 		return Rule{Name: name, Action: "allow", Mode: mode, Access: []string{AccessWrite}, Paths: []string{"/dev/null"}}
@@ -479,16 +479,17 @@ func TestRule4AllowMerge(t *testing.T) {
 		t.Errorf("enforced allow after an audit allow: rank %d by %s", got.rank, c.RuleNames[got.ruleID])
 	}
 	// Two audit documents, each with an audit write default deny and the
-	// same audit allow: each allow keeps its own default out, so together
-	// they allow. Merged into one, the second default would still apply.
+	// same audit allow: the allows merge into one rule (the built-in device
+	// rules of every policy stay one slot rule each), and that rule keeps
+	// both defaults out, so together they allow.
 	x := named("x", "audit", writeDeny, devices("devices", ""))
 	y := named("y", "audit", writeDeny, devices("devices", ""))
 	c, err = CompileSlots([][]Document{{x, y}}, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n := c.Slots[0].NRules; n != 2 {
-		t.Errorf("%d rules, want 2", n)
+	if n, docs := c.Slots[0].NRules, c.Slots[0].Rules[0].Docs; n != 1 || docs != 3 {
+		t.Errorf("%d rules (docs %b), want 1 rule for docs 11", n, docs)
 	}
 	s := newSim(c)
 	if got := s.judge(0, AccessWrite, "/dev/null", false); got.rank != RankAllow {

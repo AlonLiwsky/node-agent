@@ -8,7 +8,7 @@
 // instead (no re-binding, no re-arming). The loader pins under one directory
 // for every gadget, so each section gives its maps a unique prefix: define
 // SANDBOX_SECTION before the common headers. The prefix carries the layout
-// version (sbx1_): a layout change takes a new version, so a load never
+// version (sbx1_, sbx2_): a layout change takes a new version, so a load never
 // re-opens maps of another layout (the loader checks only sizes and flags).
 
 #ifndef __ENFORCEMENT_PIN_H

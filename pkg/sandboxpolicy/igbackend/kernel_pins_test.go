@@ -12,7 +12,7 @@ import (
 )
 
 // cleanStatePins starts a kernel test on empty section state and removes the
-// state maps the gadgets pinned by name (sbx1_*) when it ends, so no state
+// state maps the gadgets pinned by name (sbx*_) when it ends, so no state
 // outlives the run.
 func cleanStatePins(t *testing.T) {
 	t.Helper()

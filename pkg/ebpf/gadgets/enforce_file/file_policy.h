@@ -147,7 +147,7 @@ struct file_rule {
 	__u8 rank; // enum policy_rank
 	__u8 doc; // index of the rule's policy in the slot
 	__u8 flags; // FILE_RULE_*
-	__u32 pad;
+	__u32 docs; // bit i: the rule stands for a rule of policy i (merged allows)
 };
 
 struct file_slot {
@@ -461,7 +461,7 @@ static long file_rule_step(__u64 i, void *ctx)
 	if ((r->flags & FILE_RULE_OTHER_PROCESS) &&
 	    !(c->props & FILE_PROP_OTHER_PROCESS))
 		return 0;
-	c->docs |= 1U << (r->doc & 31);
+	c->docs |= r->docs;
 	if (r->rank == POLICY_RANK_ALLOW && (r->flags & FILE_RULE_ENFORCED))
 		c->enforced_allow = 1;
 	if (r->rank > c->m.rank) {

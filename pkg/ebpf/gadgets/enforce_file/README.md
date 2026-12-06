@@ -445,7 +445,7 @@ own overhead): about 75 ns at cgroup level 2 (Docker) and 100 ns at level 4
 
 | Map | Content |
 |---|---|
-| `sbx2_file_file_slots` | pinned array, storage index → generation, hash seed, mode, flags (`FILE_SLOT_FROM_IMAGE`), segment masks (`first`, `star`, `wild`, `accept`, `init`), merged default and the enforce-deny and audit-deny documents per access kind, unresolved ranks, glob table, up to 64 rules `{match, except, guard bits, access mask, rank, document, flags, rule_id, origin_id}` |
+| `sbx2_file_file_slots` | pinned array, storage index → generation, hash seed, mode, flags (`FILE_SLOT_FROM_IMAGE`), segment masks (`first`, `star`, `wild`, `accept`, `init`), merged default and the enforce-deny and audit-deny documents per access kind, unresolved ranks, glob table, up to 64 rules `{match, except, guard bits, access mask, rank, document, flags, documents of merged allows, rule_id, origin_id}` |
 | `sbx2_file_file_literals` | pinned hash, `{storage index, component hash}` → the segment bits the component matches |
 | `sbx2_file_bindings`, `sbx2_file_slot_state`, `sbx2_file_armed_tasks`, `sbx2_file_arming_faults`, `sbx2_file_arming_attempts`, `sbx2_file_arming_unevaluated`, `sbx2_file_arming_witness` (pinned), `counters` | from the common library |
 
