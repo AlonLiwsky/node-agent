@@ -1851,6 +1851,14 @@ var ErrWitnessUnknown = errors.New("witness counter cannot be read")
 // unconfirmed note. The note with no cause beside it (an unconfirmed result
 // with no error, for example a partial commit) is a known loss.
 func witnessOnly(err error) bool {
+	return onlyCause(err, func(e error) bool { return e == ErrWitnessUnknown })
+}
+
+// onlyCause reports whether every leaf cause in err matches leaf or is the
+// unconfirmed note, with at least one match. A matching error ends the walk
+// (its own causes are not inspected). The note with no cause beside it is a
+// known loss, never a match.
+func onlyCause(err error, leaf func(error) bool) bool {
 	if err == nil {
 		return false
 	}
@@ -1858,7 +1866,7 @@ func witnessOnly(err error) bool {
 	var walk func(error) bool
 	walk = func(e error) bool {
 		switch {
-		case e == ErrWitnessUnknown:
+		case leaf(e):
 			found = true
 			return true
 		case e == errProtectionUnconfirmed:

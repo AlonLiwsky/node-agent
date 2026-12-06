@@ -873,8 +873,9 @@ func (i *sharedInstance) Activate(ctx context.Context) (fullruntime.PublicationR
 // on the first refusal and on every later one. The policy's Ready reason is
 // that reason only under an Audit-only plan: a Strict binding stays
 // ProtectionUnconfirmed (the controller's unconfirmed latch wins; the reason
-// is in status.error), and after an agent restart the rebind IG refuses
-// (ErrSharedBindingWithdrawn) is ProtectionUnconfirmed in either mode.
+// is in status.error). A rebind IG refuses at Bind (ErrSharedBindingWithdrawn,
+// also after an agent restart) is not built here: FullBackend.Replace marks it
+// Rebind, and its policy reports ExecBindingWithdrawn in either mode.
 func terminalBindingError(err error) error {
 	return adoptionRefusalReason(&sandboxpolicy.ExecBindingTerminalError{Err: err})
 }

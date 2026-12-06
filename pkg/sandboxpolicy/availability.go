@@ -121,12 +121,32 @@ const execCoverageEndedMessage = "exec coverage ended for this container; it ret
 // ExecPlanAuditOnly), never from the class IG latched: only an Audit-only
 // plan reports ExecBindingTerminal, because nothing enforces it. Any other
 // terminal binding stays ProtectionUnconfirmed.
+// Rebind marks IG's refusal to bind again a container whose exec binding was
+// withdrawn while it ran (ErrSharedBindingWithdrawn at Bind): the policy
+// reports ExecBindingWithdrawn in either mode.
 type ExecBindingTerminalError struct {
-	Audit bool
-	Err   error
+	Audit  bool
+	Rebind bool
+	Err    error
 }
 
+// ExecBindingWithdrawn is the Ready reason of a policy whose exec binding IG
+// refuses to bind again (ExecBindingTerminalError with Rebind): the binding
+// of this running container was withdrawn earlier (the policy deleted and
+// re-created, its exec section removed and re-added, or the pod moved to
+// another policy), and IG never binds a withdrawn container again. Ready is
+// False in every mode; the refusal repeats at each refresh until the
+// workload restarts (a new cgroup binds afresh). An in-place policy edit
+// keeps the binding and is not affected.
+const ExecBindingWithdrawn = "ExecBindingWithdrawn"
+
+// execRebindRefusedMessage is the Ready message of ExecBindingWithdrawn.
+const execRebindRefusedMessage = "exec binding refused: this container's exec binding was withdrawn while it ran (policy or exec section removed, or pod moved to another policy) and IG never binds it again; its exec protection cannot be confirmed; restart the workload to restore exec protection"
+
 func (e *ExecBindingTerminalError) Error() string {
+	if e.Rebind {
+		return fmt.Sprintf("%s: %v", execRebindRefusedMessage, e.Err)
+	}
 	if e.Audit {
 		return fmt.Sprintf("%s: %v", execCoverageEndedMessage, e.Err)
 	}
@@ -169,8 +189,22 @@ func unavailableReason(err error) (string, string, bool) {
 		return r.Reason, r.Error(), true
 	}
 	var t *ExecBindingTerminalError
+	if errors.As(err, &t) && t.Rebind {
+		return ExecBindingWithdrawn, execRebindRefusedMessage, true
+	}
 	if errors.As(err, &t) && t.Audit {
 		return ExecBindingTerminal, execCoverageEndedMessage, true
 	}
 	return "", "", false
+}
+
+// rebindRefusedOnly reports whether every cause in err is a refused rebind
+// (ExecBindingTerminalError with Rebind) or the unconfirmed note: then the
+// rebind names the policy's Ready reason over ProtectionUnconfirmed. Any
+// other cause, or the note alone, keeps ProtectionUnconfirmed.
+func rebindRefusedOnly(err error) bool {
+	return onlyCause(err, func(e error) bool {
+		t, ok := e.(*ExecBindingTerminalError)
+		return ok && t.Rebind
+	})
 }

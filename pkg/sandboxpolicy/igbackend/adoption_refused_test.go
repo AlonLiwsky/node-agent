@@ -351,3 +351,34 @@ func TestSharedTerminalClearsRootStatus(t *testing.T) {
 		}
 	}
 }
+
+// SUB-10352: a healthy binding withdrawn while its container lives (policy
+// deleted and re-created, exec section removed and re-added, pod moved to
+// another policy) and selected again is refused by IG at Bind. The refusal is
+// a rebind (Rebind set, its message says to restart the workload) in Strict
+// and in Audit, at every refresh, and stays ProtectionUnconfirmed.
+func TestSharedRebindAfterWithdrawalIsRebindRefusal(t *testing.T) {
+	for name, plan := range map[string]sandboxpolicy.Plan{"strict": singlePlan(), "audit": auditPlan()} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			f := newProductFixture(t)
+			if r, err := f.backend.Replace(ctx, f.binding, plan); err != nil || !r.Committed {
+				t.Fatalf("first bind: %+v %v", r, err)
+			}
+			if _, err := f.backend.Withdraw(ctx, f.binding); err != nil {
+				t.Fatal(err)
+			}
+			f.node.bindErr, f.node.preAcquire = fmt.Errorf("bind: %w", fullruntime.ErrSharedBindingWithdrawn), true
+			for i := range 2 {
+				r, err := f.backend.Replace(ctx, f.binding, plan)
+				var terminal *sandboxpolicy.ExecBindingTerminalError
+				if !errors.As(err, &terminal) || !terminal.Rebind || terminal.Audit || r.Committed || !r.ProtectionUnconfirmed {
+					t.Fatalf("rebind %d: %+v %v", i, r, err)
+				}
+				if !strings.Contains(err.Error(), "restart the workload to restore exec protection") {
+					t.Fatalf("rebind %d: message %q", i, err)
+				}
+			}
+		})
+	}
+}

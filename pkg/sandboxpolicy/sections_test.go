@@ -1294,3 +1294,64 @@ func TestSectionBackendKeepsExecMappingsState(t *testing.T) {
 		t.Fatalf("after a failed exec withdrawal: %+v %v", r, err)
 	}
 }
+
+// unconfirmedRefusingBackend refuses like the real exec backend refuses a
+// rebind: nothing committed, ProtectionUnconfirmed.
+type unconfirmedRefusingBackend struct {
+	*fakeBackend
+	err error
+}
+
+func (b unconfirmedRefusingBackend) Replace(context.Context, Binding, Plan) (ReplaceResult, error) {
+	return ReplaceResult{ProtectionUnconfirmed: true}, b.err
+}
+
+// SUB-10352: IG refuses the rebind of a container whose exec binding was
+// withdrawn while it ran (policy deleted and re-created, exec section
+// removed and re-added, pod moved to another policy). The policy names it
+// with ExecBindingWithdrawn, Ready=False, in Strict and Audit, exec-only and
+// with another section committed, at every retry. Any other unconfirmed
+// cause next to it keeps ProtectionUnconfirmed.
+func TestExecBindingWithdrawnReason(t *testing.T) {
+	rebind := fmt.Errorf("exec section: %w", &ExecBindingTerminalError{Rebind: true, Err: errors.New("bind: shared binding withdrawn")})
+	for _, tc := range []struct {
+		name      string
+		mode      api.PolicyMode
+		privilege *api.PrivilegeSection
+		err       error
+		reason    string
+	}{
+		{"enforce exec only", api.ModeEnforce, nil, rebind, ExecBindingWithdrawn},
+		{"audit exec only", api.ModeAudit, nil, rebind, ExecBindingWithdrawn},
+		{"enforce exec and privilege", api.ModeEnforce, privilegeSection(api.ActionDeny), rebind, ExecBindingWithdrawn},
+		{"audit exec and privilege", api.ModeAudit, privilegeSection(api.ActionDeny), rebind, ExecBindingWithdrawn},
+		{"another fault", api.ModeEnforce, nil, errors.Join(rebind, errors.New("route check failed")), "ProtectionUnconfirmed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, _, _, _ := setup(t)
+			s, err := NewSectionBackend(unconfirmedRefusingBackend{&fakeBackend{plans: map[string]Plan{}}, tc.err}, &fakeBackend{plans: map[string]Plan{}}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			c.backend = s
+			withSections := policy("policy", "ns")
+			withSections.Spec.Mode = tc.mode
+			withSections.Spec.Privilege = tc.privilege
+			p := parseTypedPolicy(t, withSections)
+			compiled := CompiledPolicy{Identity: PolicyIdentity{UID: p.identity.UID, Generation: p.identity.Generation}, Mode: tc.mode, Exec: api.ExecSection{Default: api.ActionDeny}, Privilege: tc.privilege}
+			for i := range 3 {
+				failure := c.replace(context.Background(), Binding{ContainerID: "c"}, sectionPlan("r1", compiled), nil)
+				if failure == nil {
+					t.Fatal("a refused rebind must fail")
+				}
+				ready := c.report(p, failure).Status.Conditions[0]
+				if ready.Status != metav1.ConditionFalse || ready.Reason != tc.reason {
+					t.Fatalf("replace %d: ready %+v, want reason %s", i, ready, tc.reason)
+				}
+				if restart := strings.Contains(ready.Message, "restart the workload to restore exec protection"); restart != (tc.reason == ExecBindingWithdrawn) {
+					t.Fatalf("replace %d: message %q", i, ready.Message)
+				}
+			}
+		})
+	}
+}

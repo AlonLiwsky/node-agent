@@ -479,9 +479,12 @@ func (b *FullBackend) Replace(ctx context.Context, binding sandboxpolicy.Binding
 			r.retiring = true
 			if err == nil {
 				err = fmt.Errorf("full engine returned no instance")
-			} else if r.instance == nil && sharedTerminal(err) {
+			} else if r.instance == nil && errors.Is(err, fullruntime.ErrSharedBindingWithdrawn) {
 				// IG refused the rebind of a withdrawn cgroup: terminal for
-				// the container's lifetime, refused again at each refresh.
+				// the container's lifetime, refused again at each refresh;
+				// its policy reports ExecBindingWithdrawn.
+				err = &sandboxpolicy.ExecBindingTerminalError{Rebind: true, Err: err}
+			} else if r.instance == nil && sharedTerminal(err) {
 				err = terminalBindingError(err)
 			}
 			return result, errors.Join(err, b.stop(ctx, k, r))

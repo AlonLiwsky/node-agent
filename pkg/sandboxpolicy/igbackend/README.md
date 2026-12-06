@@ -66,7 +66,9 @@ IG; `FullBackend.Replace` then keeps the instance until Withdraw and returns a
 `sandboxpolicy.ExecBindingTerminalError` on every call. It is Audit only while
 the current plan is Audit-only, the first published plan (whose class IG froze
 for the route) and the refused plan were Audit-only, and IG's refusal was not
-Strict. Verdict events are demultiplexed by the bound cgroup (so events
+Strict. A rebind IG refuses at Bind (`ErrSharedBindingWithdrawn`: the cgroup's
+binding was withdrawn while it ran) is the same error with `Rebind` set, never
+Audit, and its policy reports `ExecBindingWithdrawn`. Verdict events are demultiplexed by the bound cgroup (so events
 between the kernel commit and its receipt are delivered), must carry the
 registered scope, and are translated from route generations to backend
 generations; stopped bindings tombstone their (cgroup, scope), so a reused

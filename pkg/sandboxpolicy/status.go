@@ -191,6 +191,10 @@ func (c *Controller) report(p desiredPolicy, failure error) *api.SandboxPolicyNo
 	// when its cause is an unreadable counter: a policy with pod bindings
 	// then reports ProtectionUnconfirmed, the safe direction.
 	witnessUnknown := unconfirmed && !podFaulted && witnessOnly(failure)
+	// A refused rebind of a withdrawn exec binding, and nothing else, names
+	// its cause over ProtectionUnconfirmed (Ready stays False), also when
+	// another section of the policy committed.
+	rebindRefused := unconfirmed && !podFaulted && rebindRefusedOnly(failure)
 	if unconfirmed {
 		failure = errors.Join(failure, fmt.Errorf("owned enforcement protection cannot be confirmed; workload may be unprotected"))
 	}
@@ -249,6 +253,9 @@ func (c *Controller) report(p desiredPolicy, failure error) *api.SandboxPolicyNo
 			reason = "ProtectionUnconfirmed"
 			message = "Owned binding protection cannot be confirmed: a Strict binding with a fault fails closed (the workload may be over-blocked), other bindings may be unprotected; ownership retained only for recovery/cleanup"
 			stale = true
+		}
+		if rebindRefused {
+			reason, message = ExecBindingWithdrawn, execRebindRefusedMessage
 		}
 		if witnessUnknown && refused == nil && kernelRuntime == nil {
 			ready, reason = metav1.ConditionUnknown, "WitnessUnknown"
