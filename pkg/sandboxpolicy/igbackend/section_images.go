@@ -28,12 +28,12 @@ var sectionManifests = map[string]map[string]string{
 		"arm64": "sha256:1b4866be4a4b42c40b7f4cc7c5c037b83a140ab45f17e2e081859c8a0c36a56e",
 	},
 	sandboxpolicy.SectionNetwork: {
-		"amd64": "sha256:0104faebaa04f7ff8ecf5279c5119ccc8a731d5bd689596861bd937db91b15c2",
-		"arm64": "sha256:cb0e59a89ce473bbaab69368280efa10fbaa49cc85c861510fabf92e3f4873c6",
+		"amd64": "sha256:f0e92e99b1d56ec9d2be853702ab69f94e987cfe40892715c78698ef9a05d0a9",
+		"arm64": "sha256:77010a52cabeb745fd97a22eb1f76b1ff0eeae696fbbf3250f7081450e221cbe",
 	},
 	sandboxpolicy.SectionFile: {
-		"amd64": "sha256:a0c53900f30d1f1381515e3ecf137aa4436f1faa41e4ce5af665d2348d9ebfa7",
-		"arm64": "sha256:49474e463283789b219ab1d2792b9152c643d8075f37abd247ab615c480b1520",
+		"amd64": "sha256:8b2d7245419642799c125a12955f33a9cfbeb2b572596840447ed24c3e7d8dbb",
+		"arm64": "sha256:06b7796af1086230f5a8dd78f34300c3e8d5c29289fc93bbc01cc9d9deae239b",
 	},
 }
 
@@ -43,9 +43,9 @@ var sectionManifests = map[string]map[string]string{
 // updated here, after a rebuild with make gadgets and make
 // check-section-images, which says which pins to rotate.
 var sectionSources = map[string]string{
-	sandboxpolicy.SectionPrivilege: "sha256:5c85c326d8774d2f5c9b477b222eaf1aff098f38761336d41a7de7ecb5da5ea5",
-	sandboxpolicy.SectionNetwork:   "sha256:f9c01eed890deb1b09bfb4e1a037e68b428ae80cfea2d519e739facec31e9ae4",
-	sandboxpolicy.SectionFile:      "sha256:3d26efe0ccb8abd9b442374866684c849259c84c5587ade66ae9b8e5786ab8be",
+	sandboxpolicy.SectionPrivilege: "sha256:8a388b4973fe3228fb0845422abe26bad50bdcf32ee0120b28a808884f38ecb4",
+	sandboxpolicy.SectionNetwork:   "sha256:79827021d105988614a9498692e7d13a73c0955eaa5e8911084ee7b027b1481a",
+	sandboxpolicy.SectionFile:      "sha256:92fedbd71d0f80987a1e689bd25891ad7863152a4c43573076b577c83c457e8a",
 }
 
 // VerifySectionImages checks the release archive with the same manifest
