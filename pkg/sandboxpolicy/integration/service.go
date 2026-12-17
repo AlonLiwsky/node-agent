@@ -298,6 +298,10 @@ type Service struct {
 	// settleHeld is the last logged hold of restart survival by the live
 	// containers of a partial snapshot (service loop goroutine only).
 	settleHeld settleHold
+
+	// statusGC removes the node status reports of removed nodes (one
+	// elected agent; NewService sets it).
+	statusGC *nodeStatusGC
 }
 
 // settleHold counts the live containers of a partial binding snapshot that
@@ -356,6 +360,9 @@ func NewService(ctx context.Context, options ServiceOptions) (*Service, error) {
 	}
 	options.Receivers = withVerdictLog(options.Receivers)
 	s := &Service{options: options, bindings: map[string]sandboxpolicy.Binding{}, closeRuntime: r.Close, done: make(chan struct{}), wake: make(chan struct{}, 1), nodeUID: node.UID, nodeRuntime: node.Status.NodeInfo.ContainerRuntimeVersion, nodeStartGateLabel: node.Labels[StartGateNodeLabel]}
+	if options.Kubernetes != nil && options.Dynamic != nil {
+		s.statusGC = newNodeStatusGC(options.Kubernetes, options.Dynamic, options.AgentNamespace, options.NodeName)
+	}
 	cgroupRoot := filepath.Join(host.HostRoot, "sys/fs/cgroup")
 	s.podCgroupID = func(path string) (uint64, error) { return cgroupID(cgroupRoot, path) }
 	s.podCgroupTasks = func(path string, id uint64) ([]cgroupProcs, error) { return cgroupTasks(cgroupRoot, path, id) }
@@ -1061,6 +1068,10 @@ drain:
 	// After the first refresh, so the policies are listed. The redirect of an
 	// earlier run kept running from its pins meanwhile.
 	s.startGateway(runCtx)
+	// One elected agent removes the reports of removed nodes.
+	if s.statusGC != nil {
+		go s.statusGC.run(runCtx)
+	}
 	loopStarted = true
 	go func() {
 		defer close(s.done)
