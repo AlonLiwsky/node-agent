@@ -650,6 +650,17 @@ refused at service start. They run the shared candidate image `sandboxPolicyImag
 
 ### Health
 
+- Reports of removed nodes are removed. A `SandboxPolicyNodeStatus` has one
+  owner reference, its policy, so Kubernetes garbage collection removes it only
+  with the policy. One node-agent, elected by the Lease
+  `kubescape-sandboxpolicy-nodestatus-gc` in the agent namespace, lists the
+  Nodes and the reports every 10 minutes and deletes each report whose
+  `spec.nodeRef` (name and UID) is gone: a node re-created with the same name
+  has a new UID, so its old report goes too. It deletes only after a complete
+  Node list and a fresh Node read both miss the node, and each delete is
+  conditional on the report's UID and resourceVersion. It needs `list` and
+  `delete` on `sandboxpolicynodestatuses` and the Lease grant from the chart.
+  Without `list`, it logs one warning and checks again every 10 minutes.
 - A binding is reported protected only if the node is Ready **and** IG reports
   the binding protected at the route generation the agent committed
   (`SharedBindingStatus.Protected`): its receipts are attached, its route is
